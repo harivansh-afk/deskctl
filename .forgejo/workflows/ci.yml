@@ -172,13 +172,12 @@ jobs:
         run: make dist-validate
 
   # --- Release pipeline: update-manifests -> build -> release -> publish ---
-  # These stay on ubuntu-latest for artifact upload/download and registry publishing.
 
   update-manifests:
     name: Update Manifests
     needs: [changes, validate, integration, distribution]
     if: github.event_name != 'pull_request' && needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    runs-on: native
     steps:
       - uses: actions/checkout@v4
         with:
@@ -221,7 +220,7 @@ jobs:
     name: Build Release Asset
     needs: [changes, update-manifests]
     if: github.event_name != 'pull_request' && needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    runs-on: native
     steps:
       - uses: actions/checkout@v4
         with:
@@ -230,11 +229,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: x86_64-unknown-linux-musl
 
       - uses: Swatinem/rust-cache@v2
-
-      - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxtst-dev
 
       - name: Verify version
         run: |
@@ -250,19 +247,24 @@ jobs:
         run: cargo clippy -- -D warnings
 
       - name: Build
-        run: cargo build --release --locked
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: cargo build --release --locked --target x86_64-unknown-linux-musl
+
+      - name: Verify architecture
+        run: test "$(od -An -tx1 -j18 -N2 target/x86_64-unknown-linux-musl/release/deskctl | tr -d ' ')" = 3e00
 
       - uses: actions/upload-artifact@v4
         with:
           name: deskctl-linux-x86_64
-          path: target/release/deskctl
+          path: target/x86_64-unknown-linux-musl/release/deskctl
           retention-days: 7
 
   release:
     name: Release
     needs: [changes, build, update-manifests]
     if: github.event_name != 'pull_request' && needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    runs-on: native
     steps:
       - uses: actions/checkout@v4
 
@@ -312,7 +314,7 @@ jobs:
       github.event_name != 'pull_request'
       && needs.changes.outputs.rust == 'true'
       && (inputs.publish_npm == true || inputs.publish_npm == '')
-    runs-on: ubuntu-latest
+    runs-on: native
     steps:
       - uses: actions/checkout@v4
         with:
@@ -350,16 +352,13 @@ jobs:
       github.event_name != 'pull_request'
       && needs.changes.outputs.rust == 'true'
       && (inputs.publish_crates == true || inputs.publish_crates == '')
-    runs-on: ubuntu-latest
+    runs-on: native
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.changes.outputs.tag }}
 
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxtst-dev
 
       - name: Check if already published
         id: published
